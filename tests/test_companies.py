@@ -129,8 +129,8 @@ def test_contacts_are_reported_by_employer_name_never_by_person(client):
     import_csv(client, "The Walt Disney Company", "The Walt Disney Company", "Disney Streaming", "Pixar")
     chk = client.get("/api/check", params={"company": "Disney"}).json()
     assert chk["contact_count"] == 3
-    assert chk["listed_as"] == [{"company": "The Walt Disney Company", "count": 2},
-                                {"company": "Disney Streaming", "count": 1}]
+    assert chk["listed_as"] == [{"company": "The Walt Disney Company", "count": 2, "via": ""},
+                                {"company": "Disney Streaming", "count": 1, "via": ""}]
     it = add(client, "Disney", 1)
     assert (it["status"], it["contact_count"]) == ("waiting_for_referral", 3)
     assert it["listed_as"] == chk["listed_as"]
@@ -169,10 +169,10 @@ def test_finding_a_contact_later_moves_what_was_not_submitted(client):
 
     r = import_csv(client, "The Walt Disney Company", "The Walt Disney Company", "NVIDIA", "JPMorganChase",
                    "Charles Schwab")
-    assert r == {"imported": 5, "no_employer": 0, "moved": 2}
+    assert r == {"imported": 5, "no_employer": 0, "network": "", "moved": 2}
     now = by_id(client)
     assert (now[queued["id"]]["status"], now[queued["id"]]["contact_count"]) == ("waiting_for_referral", 2)
-    assert now[queued["id"]]["listed_as"] == [{"company": "The Walt Disney Company", "count": 2}]
+    assert now[queued["id"]]["listed_as"] == [{"company": "The Walt Disney Company", "count": 2, "via": ""}]
     assert (now[handed_back["id"]]["status"], now[handed_back["id"]]["error"]) == ("waiting_for_referral", None)
     assert now[decided["id"]]["status"] == "applying"            # your decision stands
     assert now[submitted["id"]]["status"] == "applied"           # can't be un-submitted
@@ -190,7 +190,7 @@ def test_your_own_same_company_lines_through_the_app(client):
     r = client.put("/api/connections/groups", json={"text": "Initech = Initrode Labs\nnot a pair\n"}).json()
     assert r == {"groups": 1, "moved": 1}
     chk = client.get("/api/check", params={"company": "Initech"}).json()
-    assert chk["listed_as"] == [{"company": "Initrode Labs", "count": 1}]
+    assert chk["listed_as"] == [{"company": "Initrode Labs", "count": 1, "via": ""}]
     assert by_id(client)[it["id"]]["status"] == "waiting_for_referral"
     saved = client.get("/api/connections/groups").json()
     assert saved["text"] == "Initech = Initrode Labs"

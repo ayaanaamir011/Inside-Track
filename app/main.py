@@ -180,7 +180,7 @@ def list_internships(status: Optional[str] = None):
         else:
             rows = c.execute("SELECT * FROM internships ORDER BY updated_at DESC").fetchall()
     out = [_row(r) for r in rows]
-    known, days = routing.employers(), routing.wait_days()
+    known, days = routing.network_employers(), routing.wait_days()
     for r, d in zip(rows, out):
         if d["status"] != db.ARCHIVED:     # which employer names your contacts there are listed under
             d["listed_as"] = routing.contacts_at(d["company"], known)
@@ -192,12 +192,13 @@ def list_internships(status: Optional[str] = None):
 def summary():
     with db.connect() as c:
         counts = {r["status"]: r["n"] for r in c.execute("SELECT status, COUNT(*) n FROM internships GROUP BY status")}
-        conns = c.execute("SELECT COUNT(*) n, COUNT(DISTINCT company) k FROM connections").fetchone()
+        conns = c.execute("SELECT COUNT(*) n, COUNT(DISTINCT company) k FROM connections WHERE network=''").fetchone()
     r = db.latest_resume()
     return {
         "counts": {s: counts.get(s, 0) for s in db.STATUSES},
         "connections": conns["n"],
         "companies": conns["k"],
+        "networks": routing.networks(),
         "resume": r["filename"] if r else None,
     }
 
@@ -228,6 +229,18 @@ def apply_now(iid: int, background: BackgroundTasks, body: Optional[ApplyRequest
     db.update_internship(iid, status=db.APPLYING, error=None, referral_decided=1)
     background.add_task(applier.run_application, iid)
     return _row(db.get_internship(iid))
+
+
+@app.post("/api/internships/retry-all")
+def retry_all(background: BackgroundTasks):
+    """Hand every internship in Needs attention back to the bot."""
+    with db.connect() as c:
+        ids = [r["id"] for r in c.execute("SELECT id FROM internships WHERE status=? ORDER BY id",
+                                          (db.NEEDS_ATTENTION,))]
+    for iid in ids:
+        db.update_internship(iid, status=db.APPLYING, error=None, referral_decided=1)
+        background.add_task(applier.run_application, iid)
+    return {"queued": len(ids)}
 
 
 @app.post("/api/internships/{iid}/status")
@@ -269,21 +282,45 @@ def screenshot(iid: int):
 # ---------- connections ----------
 
 @app.post("/api/connections/import")
-async def import_connections(file: UploadFile = File(...), replace: bool = Form(True)):
+async def import_connections(file: UploadFile = File(...), replace: bool = Form(True), network: str = Form("")):
+    """Import a LinkedIn Connections.csv: yours, or someone else's (network = their name).
+
+    Replaces only that network's previous list.
+    """
+    network = routing.clean_network(network)
     try:
         rows, no_employer = parse_connections_csv(await file.read())
     except ValueError as e:
         raise HTTPException(400, str(e))
     with db.connect() as c:
         if replace:
-            c.execute("DELETE FROM connections")
+            c.execute("DELETE FROM connections WHERE network=?", (network,))
         c.executemany(
-            "INSERT INTO connections(first_name,last_name,url,company,company_norm,position,connected_on) "
-            "VALUES(:first_name,:last_name,:url,:company,:company_norm,:position,:connected_on)",
-            [{k: r.get(k) for k in ("first_name", "last_name", "url", "company", "company_norm",
-                                    "position", "connected_on")} for r in rows],
+            "INSERT INTO connections(first_name,last_name,url,company,company_norm,position,connected_on,network) "
+            "VALUES(:first_name,:last_name,:url,:company,:company_norm,:position,:connected_on,:network)",
+            [dict({k: r.get(k) for k in ("first_name", "last_name", "url", "company", "company_norm",
+                                         "position", "connected_on")}, network=network) for r in rows],
         )
-    return {"imported": len(rows), "no_employer": no_employer, "moved": routing.recount()}
+    return {"imported": len(rows), "no_employer": no_employer, "network": network, "moved": routing.recount()}
+
+
+@app.get("/api/connections/networks")
+def list_networks():
+    return routing.networks()
+
+
+@app.delete("/api/connections/networks")
+def remove_network(network: str):
+    """Remove someone else's imported connections. (Yours are replaced by importing a new file.)"""
+    network = routing.clean_network(network)
+    if not network:
+        raise HTTPException(400, "To change your own connections, import a new Connections.csv.")
+    with db.connect() as c:
+        removed = c.execute("DELETE FROM connections WHERE network=?", (network,)).rowcount
+    if not removed:
+        raise HTTPException(404, "No connections imported for %s." % network)
+    routing.recount()
+    return {"removed": removed}
 
 
 @app.post("/api/linkedin/applications/import")

@@ -6,7 +6,7 @@ a few days without a referral (your setting), the bot applies anyway. Jobs you
 already applied to (here, or on LinkedIn) are never applied to again.
 """
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from . import companies, db, jobboards
 
@@ -16,11 +16,37 @@ APPLIED_WITHIN_DAYS = 180
 
 
 def employers() -> List[Tuple[str, int]]:
-    """Every employer name in your connections, as LinkedIn wrote it, with a head count."""
+    """Every employer name in the imported connections (all networks), as LinkedIn wrote it, with a head count."""
     with db.connect() as c:
         return [(r["company"], r["n"]) for r in c.execute(
             "SELECT company, COUNT(*) n FROM connections "
             "WHERE company IS NOT NULL AND TRIM(company) != '' GROUP BY company")]
+
+
+def network_employers() -> Dict[str, List[Tuple[str, int]]]:
+    """Employer names and head counts per network: {"": yours, "Zia": Zia's, ...}."""
+    out: Dict[str, List[Tuple[str, int]]] = {}
+    with db.connect() as c:
+        for r in c.execute(
+                "SELECT network, company, COUNT(*) n FROM connections "
+                "WHERE company IS NOT NULL AND TRIM(company) != '' GROUP BY network, company"):
+            out.setdefault(r["network"], []).append((r["company"], r["n"]))
+    return out
+
+
+def networks() -> List[dict]:
+    """[{network, connections, companies}], yours ("") first."""
+    with db.connect() as c:
+        rows = [dict(r) for r in c.execute(
+            "SELECT network, COUNT(*) connections, COUNT(DISTINCT company) companies FROM connections "
+            "GROUP BY network")]
+    return sorted(rows, key=lambda r: (r["network"] != "", r["network"].lower()))
+
+
+def clean_network(name: Optional[str]) -> str:
+    """Whose connections a file is: "" for yours, otherwise the name you typed (trimmed)."""
+    name = " ".join((name or "").split())[:40]
+    return "" if name.lower() in ("", "me", "mine", "my", "myself", "you", "yours") else name
 
 
 def connections_loaded() -> bool:
@@ -33,18 +59,23 @@ def user_groups() -> List[List[str]]:
     return db.get_setting("company_groups") or []
 
 
-def contacts_at(company: str, _employers=None) -> List[dict]:
-    """Where your contacts for this company are listed: [{"company": employer name, "count": n}].
+def contacts_at(company: str, _networks=None) -> List[dict]:
+    """Where the contacts for this company are listed, and in whose network:
+    [{"company": employer name, "count": n, "via": "" (yours) or the network's name}].
 
     Employer names and counts only, never who.
     """
-    hits = companies.find(company, employers() if _employers is None else _employers,
-                          companies.normalize_groups(user_groups()))
-    return [{"company": name, "count": n} for name, n in hits]
+    nets = network_employers() if _networks is None else _networks
+    groups = companies.normalize_groups(user_groups())
+    out = []
+    for net in sorted(nets, key=lambda n: (n != "", n.lower())):
+        for name, n in companies.find(company, nets[net], groups):
+            out.append({"company": name, "count": n, "via": net})
+    return out
 
 
-def contact_count(company: str, _employers=None) -> int:
-    return sum(h["count"] for h in contacts_at(company, _employers))
+def contact_count(company: str, _networks=None) -> int:
+    return sum(h["count"] for h in contacts_at(company, _networks))
 
 
 def find_existing(company: str, title: Optional[str], url: Optional[str],
@@ -95,7 +126,7 @@ def recount() -> int:
     contact turns up, unless you already chose to apply to them without one.
     Returns how many moved.
     """
-    known = employers()
+    known = network_employers()
     with db.connect() as c:
         rows = c.execute(
             "SELECT id, company, status, contact_count, referral_decided FROM internships "
@@ -198,7 +229,7 @@ def import_applications(rows: List[dict]) -> Tuple[int, int]:
 
     Returns (added, already there). Importing the same file twice adds nothing.
     """
-    known, ts = employers(), db.now()
+    known, ts = network_employers(), db.now()
     added = had = 0
     with db.connect() as c:
         for r in rows:
