@@ -32,6 +32,11 @@ ACCOUNT_SITES = {
     "taleo.net": "Taleo",
     "successfactors.com": "SuccessFactors",
 }
+# Some companies run these systems under their own web address (Dell's careers site is
+# Oracle Recruiting at enterpriseplatform.dell.com); the page's path gives them away.
+ACCOUNT_PATHS = [
+    (re.compile(r"/hcmUI/CandidateExperience(/|$)", re.I), "Oracle Recruiting"),
+]
 
 # Job sites that list postings but need you signed in. The bot never opens these; it
 # looks for the same job on the company's own board instead.
@@ -241,7 +246,11 @@ def _site(url: str, sites: dict):
 
 def account_site(url: str):
     """The name of the application system if it is one that needs an account, else None."""
-    return _site(url, ACCOUNT_SITES)
+    name = _site(url, ACCOUNT_SITES)
+    if name:
+        return name
+    path = urlsplit(url or "").path
+    return next((name for pattern, name in ACCOUNT_PATHS if pattern.search(path)), None)
 
 
 def listing_site(url: str):
