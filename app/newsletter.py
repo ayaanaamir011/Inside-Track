@@ -19,6 +19,8 @@ from urllib.parse import urlsplit, urlunsplit
 from bs4 import BeautifulSoup
 from bs4.element import NavigableString, PreformattedString
 
+from . import companies
+
 try:
     import certifi
     _CAFILE = certifi.where()
@@ -60,6 +62,19 @@ DEFAULT_KEYWORDS = [
     "sales analy", "financ analy",
 ]
 DEFAULT_EXCLUDE = ["data entry"]
+
+# Companies whose main business is defense, skipped while "Never apply to defense contractors"
+# is on. Matched like contact names ("Lockheed Martin Corporation", "L3Harris Technologies",
+# "RTX (Raytheon)"). Companies that also do defense work but are mostly something else
+# (Boeing, Honeywell, GE Aerospace, Palantir, SpaceX) are not on it; add those to "Never apply".
+DEFENSE_CONTRACTORS = [
+    "Lockheed Martin", "Raytheon", "RTX", "Collins Aerospace", "Pratt & Whitney", "Northrop Grumman",
+    "General Dynamics", "BAE Systems", "L3Harris", "Huntington Ingalls", "Leidos",
+    "Science Applications International", "SAIC", "Booz Allen Hamilton", "CACI", "Anduril", "Shield AI",
+    "General Atomics", "Sierra Nevada Corporation", "Textron", "Parsons", "ManTech", "Peraton", "KBR",
+    "Leonardo DRS", "Elbit Systems", "Mercury Systems", "Kratos", "AeroVironment", "Oshkosh",
+    "Ball Aerospace", "Thales", "Saab", "Rheinmetall", "QinetiQ", "MBDA", "Babcock",
+]
 
 
 # ---------- parsing ----------
@@ -213,16 +228,28 @@ def keyword_hit(keyword: str, tokens: List[str]) -> bool:
     )
 
 
+def defense_contractor(company: Optional[str]) -> Optional[str]:
+    """The DEFENSE_CONTRACTORS name this company goes by, or None."""
+    for alias in companies.aliases(company):
+        for name in DEFENSE_CONTRACTORS:
+            if companies.same(alias, companies.normalize(name)):
+                return name
+    return None
+
+
 def classify(listing: dict, filters: dict) -> Tuple[bool, str]:
     """(apply?, reason) for one listing under the user's filters."""
     region, regions = listing.get("region"), filters.get("regions") or []
     if region and regions and region not in regions:
         return False, "%s isn't one of your regions" % region
+    if filters.get("skip_defense", True) and defense_contractor(listing.get("company")):
+        return False, "%s is a defense contractor" % listing["company"]
     title_tokens = _tokens(listing["title"])
     section = listing.get("section") or ""
     all_tokens = _tokens(section) + title_tokens
+    company_tokens = _tokens(listing.get("company") or "")
     for kw in filters.get("exclude") or []:
-        if keyword_hit(kw, all_tokens):
+        if keyword_hit(kw, all_tokens) or keyword_hit(kw, company_tokens):
             return False, 'Excluded by "%s"' % kw
     for kw in filters.get("keywords") or []:
         if keyword_hit(kw, title_tokens):

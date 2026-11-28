@@ -165,13 +165,17 @@ def test_bot_hands_over_sites_that_need_an_account(tmp_path, monkeypatch):
     monkeypatch.setenv("CHROMIUM_PATH", "/nonexistent/browser")      # proves no browser is even started
     workday = _add(db, "https://citi.wd5.myworkdayjobs.com/2/job/New-York/Summer-Analyst_26012345")
     oracle = _add(db, "https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/210690282")
-    asyncio.run(applier.run_application(workday))
-    asyncio.run(applier.run_application(oracle))
-    for iid, name in ((workday, "Workday"), (oracle, "Oracle")):
+    # Oracle Recruiting under the company's own address
+    dell = _add(db, "https://enterpriseplatform.dell.com/hcmUI/CandidateExperience/en/sites/careers/job/300226/"
+                    "?utm_medium=career+site&utm_source=job+alert")
+    for iid in (workday, oracle, dell):
+        asyncio.run(applier.run_application(iid))
+    for iid, name in ((workday, "Workday"), (oracle, "Oracle"), (dell, "Oracle")):
         it = db.get_internship(iid)
         assert it["status"] == db.NEEDS_ATTENTION and name in it["error"] and "account" in it["error"]
     assert applier.account_site("https://jobs.lever.co/zoox/85c6aec7") is None
     assert applier.account_site("https://notworkday.example/myworkdayjobs.com") is None
+    assert applier.account_site("https://careers.example.com/jobs/hcmUI-candidate-experience") is None
 
 
 def test_lever_postings_are_sent_to_their_apply_page():

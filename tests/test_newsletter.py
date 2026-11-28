@@ -299,7 +299,33 @@ def test_filters_must_be_usable(client):
     ok = put(regions=["Canada", "USA"], keywords=["data", "Data", " ai "], exclude=[])
     assert ok.status_code == 200
     assert ok.json()["filters"] == {"regions": ["USA", "Canada"], "keywords": ["data", "ai"], "exclude": [],
-                                    "mode": "auto"}
+                                    "mode": "auto", "skip_defense": True}
+    assert put(skip_defense=False).json()["filters"]["skip_defense"] is False
+
+
+def test_defense_contractors_are_skipped():
+    def listing(company, title="Software Engineer Intern"):
+        return {"title": title, "company": company, "location": "Fort Worth, TX", "region": "USA",
+                "section": "Software Engineering"}
+    for company in ("Lockheed Martin", "Lockheed Martin Corporation", "L3Harris Technologies", "RTX (Raytheon)",
+                    "Northrop Grumman Space Systems", "General Dynamics Information Technology", "BAE Systems, Inc.",
+                    "Booz Allen Hamilton", "Anduril Industries"):
+        assert nl.classify(listing(company), filters()) == (False, "%s is a defense contractor" % company), company
+    for company in ("T-Mobile", "Snowflake", "General Motors", "Leonardo.Ai", "Palantir Technologies", "NVIDIA",
+                    "IBM", "Dell Technologies"):
+        assert nl.classify(listing(company), filters())[0] is True, company
+    assert nl.classify(listing("Lockheed Martin"), {**filters(), "skip_defense": False})[0] is True
+    assert nl.defense_contractor("Raytheon Technologies") == "Raytheon"
+
+
+def test_never_apply_also_matches_the_company():
+    item = {"title": "Software Engineer Intern", "company": "Palantir Technologies", "location": "Denver, CO",
+            "region": "USA", "section": "Software Engineering"}
+    assert nl.classify(item, {**filters(), "exclude": ["palantir"]}) == (False, 'Excluded by "palantir"')
+    recruiting = {"title": "Talent Acquisition Partner - Intern (Data)", "company": "ByteDance",
+                  "location": "San Jose, CA", "region": "USA", "section": "Marketing & HR"}
+    assert nl.classify(recruiting, filters())[0] is True                  # "data" matches...
+    assert nl.classify(recruiting, {**filters(), "exclude": ["talent"]})[0] is False
 
 
 # ---------- the weekly check ----------
