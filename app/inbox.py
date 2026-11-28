@@ -35,6 +35,7 @@ def default_filters() -> dict:
         "keywords": list(newsletter.DEFAULT_KEYWORDS),
         "exclude": list(newsletter.DEFAULT_EXCLUDE),
         "mode": "auto",
+        "skip_defense": True,
     }
 
 
@@ -78,6 +79,7 @@ def state() -> dict:
         "todo": todo(),
         "filters": filters(),
         "defaults": {"keywords": newsletter.DEFAULT_KEYWORDS, "exclude": newsletter.DEFAULT_EXCLUDE},
+        "defense_contractors": newsletter.DEFENSE_CONTRACTORS,
         "status": db.get_setting("gmail_status") or {},
     }
 
@@ -91,7 +93,7 @@ def _clean_list(values) -> List[str]:
     return out[:200]
 
 
-def save_filters(regions, keywords, exclude, mode) -> dict:
+def save_filters(regions, keywords, exclude, mode, skip_defense=True) -> dict:
     regions = [r for r in REGIONS if r in (regions or [])]
     if not regions:
         raise InboxError("Choose at least one country.")
@@ -102,6 +104,7 @@ def save_filters(regions, keywords, exclude, mode) -> dict:
         raise InboxError("Add at least one keyword, or nothing will ever match.")
     db.set_setting("newsletter_filters", {
         "regions": regions, "keywords": keywords, "exclude": _clean_list(exclude), "mode": mode,
+        "skip_defense": bool(skip_defense),
     })
     return state()
 

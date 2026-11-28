@@ -179,8 +179,13 @@
         <label for="kw">Apply when the role title, or the heading it is listed under, contains any of these (comma-separated)</label>
         <textarea id="kw" rows="4"></textarea>
         <p class="hint">Every word of a keyword has to appear. Words of four or more letters also match longer words that start with them, so “analy” covers analyst, analytics and analysis, and “financ” covers finance and financial. “financ analy” therefore means any analyst role in finance.</p>
-        <label for="ex">Never apply when it contains any of these</label>
+        <label for="ex">Never apply when the role title, the heading or the company contains any of these</label>
         <textarea id="ex" rows="2"></textarea>
+        <label class="check" style="margin-top:10px"><input type="checkbox" id="skipDefense"> Never apply to defense contractors</label>
+        <details><summary class="hint" style="cursor:pointer">Which companies count</summary>
+          <div class="hint" id="defenseList" style="margin-top:6px;line-height:1.7"></div>
+          <div class="hint">Companies that also do defense work but are mostly something else (Boeing, Honeywell, GE Aerospace, Palantir, SpaceX) aren't on the list. Add them to "Never apply" if you want them skipped too.</div>
+        </details>
         <label for="nlMode">When a newsletter arrives</label>
         <select id="nlMode">
           <option value="auto">Handle matches automatically (referral check, then apply)</option>
@@ -462,11 +467,13 @@ function fillFilters(f) {
   $("#kw").value = f.keywords.join(", ");
   $("#ex").value = f.exclude.join(", ");
   $("#nlMode").value = f.mode;
+  $("#skipDefense").checked = f.skip_defense !== false;
 }
 
 async function loadGmail() {
   const s = await api("/api/gmail");
   gmailDefaults = s.defaults;
+  $("#defenseList").textContent = (s.defense_contractors || []).join(", ");
   $("#gmailConnect").hidden = s.connected;
   $("#gmailStatus").hidden = !s.connected;
   fillFilters(s.filters);
@@ -579,6 +586,7 @@ $("#filterForm").onsubmit = async e => {
   try {
     await api("/api/gmail/filters", json("PUT", {
       regions, keywords: splitList($("#kw").value), exclude: splitList($("#ex").value), mode: $("#nlMode").value,
+      skip_defense: $("#skipDefense").checked,
     }));
     show($("#filterResult"), "ok", "Saved. This applies to newsletters read from now on.");
     loadGmail();
