@@ -122,7 +122,7 @@
       <button data-tab="waiting_for_referral">Waiting for referral <span class="badge" data-count="waiting_for_referral">0</span></button>
       <button data-tab="applied">Applied <span class="badge" data-count="applied">0</span></button>
       <button data-tab="needs_attention">Needs attention <span class="badge" data-count="needs_attention">0</span></button>
-      <button data-tab="gmail">Gmail</button>
+      <button data-tab="gmail">Sources</button>
     </nav>
   </div>
 </header>
@@ -199,7 +199,25 @@
     </div>
 
     <div class="card">
+      <h2>Simplify's internship list</h2>
+      <p class="hint">Simplify and Pitt CSC keep a free public list of open internships on <a id="simplifyPage" href="https://github.com/SimplifyJobs/Summer2027-Internships" target="_blank" rel="noopener">GitHub</a>, updated several times a day, with direct links to each application. While this app is running it reads the list every few hours and takes the new postings (the first time, those from the last week). Postings for past terms or only for master's or PhD students are skipped; the rest go through your filters below, the contact check and the duplicate check, then to the bot, up to your daily limit. Anything over the limit is added on the following days.</p>
+      <div id="simplifyInfo" class="hint"></div>
+      <form id="simplifyForm">
+        <label class="check" style="margin-top:10px"><input type="checkbox" id="sEnabled"> Read Simplify's list</label>
+        <label for="sLimit">At most this many new applications a day from it</label>
+        <input id="sLimit" type="number" min="1" max="200" step="1" style="max-width:120px">
+        <div style="margin-top:10px"><label class="check"><input type="checkbox" id="sAccount"> Also add postings on Workday and similar sites (you finish those by hand in Needs attention)</label></div>
+        <div class="row">
+          <button class="btn primary" type="submit">Save</button>
+          <button class="btn" type="button" id="sCheck">Check now</button>
+        </div>
+      </form>
+      <div class="result" id="simplifyResult"></div>
+    </div>
+
+    <div class="card">
       <h2>What to apply to</h2>
+      <p class="hint">These apply to every source: the newsletter, Handshake alerts and Simplify's list.</p>
       <form id="filterForm">
         <label>Countries (the newsletter lists USA and Canada separately)</label>
         <div class="row checks">
@@ -355,7 +373,7 @@ function switchTab(t) {
   document.querySelectorAll("main section").forEach(s => s.classList.toggle("active", s.id === t));
   if (LIST_TABS.includes(t)) renderList(t);
   if (t === "profile") loadProfile();
-  if (t === "gmail") loadGmail();
+  if (t === "gmail") { loadGmail(); loadSimplify(); }
   if (t === "connections") { searchEmployers(); loadGroups(); }
   refreshSummary();
 }
@@ -415,6 +433,8 @@ function renderNetworks(nets) {
       : `<b>yours</b> (${n.connections})`).join(" · ")}</div>` : "";
 }
 
+const SOURCE_TAGS = {newsletter: "Intern Insider", linkedin: "LinkedIn", handshake: "Handshake", simplify: "Simplify"};
+
 function hostOf(u) {
   try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return u; }
 }
@@ -451,7 +471,7 @@ function itemHTML(it) {
     ? `<details><summary class="hint" style="cursor:pointer">What the bot saw</summary><img class="shot" loading="lazy" src="/api/internships/${it.id}/screenshot?t=${encodeURIComponent(it.updated_at)}" alt="Screenshot of the application page"></details>` : "";
   return `<div class="card"><div class="item">
       <div class="what">
-        <div><span class="company">${esc(it.company)}</span>${title}${it.location ? ` · ${esc(it.location)}` : ""} ${pill} ${({newsletter: "Intern Insider", linkedin: "LinkedIn", handshake: "Handshake"})[it.source] ? `<span class="tag">${({newsletter: "Intern Insider", linkedin: "LinkedIn", handshake: "Handshake"})[it.source]}</span>` : ""}</div>
+        <div><span class="company">${esc(it.company)}</span>${title}${it.location ? ` · ${esc(it.location)}` : ""} ${pill} ${SOURCE_TAGS[it.source] ? `<span class="tag">${SOURCE_TAGS[it.source]}</span>` : ""}</div>
         <div class="sub">${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(link)}</a>` : "No link"} · added ${fmt(it.created_at)}</div>
         ${it.source_url && it.source_url !== link ? `<div class="sub">Listed at <a href="${esc(it.source_url)}" target="_blank" rel="noopener">${esc(hostOf(it.source_url))}</a></div>` : ""}
         ${contactLine(it)}
@@ -593,7 +613,7 @@ async function renderEmails() {
     const skipped = e.listings.filter(l => l.decision === "skipped");
     const pending = matched.filter(l => l.decision === "pending").length;
     return `<div class="card">
-        <h2>${e.source === "handshake" ? `<span class="tag">Handshake alert</span> ` : ""}${esc(e.subject || "(no subject)")}</h2>
+        <h2>${({handshake: `<span class="tag">Handshake alert</span> `, simplify: `<span class="tag">Simplify list</span> `})[e.source] || ""}${esc(e.subject || "(no subject)")}</h2>
         <div class="sub" style="color:var(--muted);font-size:13px;margin-bottom:8px">Received ${fmt(e.received_at || e.processed_at)} · ${e.listings.length} listings · ${matched.length} matched · ${skipped.length} skipped</div>
         ${e.note ? `<div class="result show warn">${esc(e.note)}</div>` : ""}
         ${pending ? `<div class="row" style="margin:0 0 8px"><button class="btn primary small" data-nl="apply-all" data-id="${e.id}">Apply to all ${pending} waiting for your OK</button></div>` : ""}
@@ -623,6 +643,45 @@ $("#gmailDisconnect").onclick = async () => {
   await api("/api/gmail/disconnect", {method: "POST"});
   $("#gmailCheckResult").className = "result";
   loadGmail();
+};
+
+// ---------- Simplify's list ----------
+
+async function loadSimplify() {
+  const s = await api("/api/simplify");
+  $("#sEnabled").checked = s.settings.enabled;
+  $("#sLimit").value = s.settings.daily_limit;
+  $("#sAccount").checked = s.settings.account_sites;
+  const st = s.status || {}, last = st.last_new;
+  let html = s.todo ? `<p><b>Not reading it yet.</b> ${esc(s.todo)}</p>`
+    : !s.settings.enabled ? "<p>Turned off.</p>"
+    : `<p>Read every ${s.sync_hours} hours while the app is running${st.last_checked ? `; last checked ${fmt(st.last_checked)}` : ", starting within half an hour"}.</p>`;
+  if (last) html += `<p>Last new postings (${fmt(last.at)}): ${last.new} new, ${last.matched} matched your filters (${last.applying} to the bot, ${last.waiting} waiting for a referral, ${last.pending} held for a later day).</p>`;
+  if (st.last_error) html += `<div class="result show bad">${esc(st.last_error)}</div>`;
+  $("#simplifyInfo").innerHTML = html;
+}
+
+$("#simplifyForm").onsubmit = async e => {
+  e.preventDefault();
+  try {
+    await api("/api/simplify", json("PUT", {enabled: $("#sEnabled").checked,
+      daily_limit: parseInt($("#sLimit").value, 10) || 0, account_sites: $("#sAccount").checked}));
+    show($("#simplifyResult"), "ok", "Saved.");
+    loadSimplify();
+  } catch (err) { show($("#simplifyResult"), "bad", esc(err.message)); }
+};
+
+$("#sCheck").onclick = async () => {
+  const b = $("#sCheck"); b.disabled = true;
+  show($("#simplifyResult"), "ok", "Reading Simplify's list…");
+  try {
+    const r = await api("/api/simplify/sync", {method: "POST"});
+    show($("#simplifyResult"), "ok", r.new
+      ? `${r.new} new posting${r.new === 1 ? "" : "s"}: ${r.matched} matched your filters (${r.applying} to the bot, ${r.waiting} waiting for a referral, ${r.pending} held for a later day). They're listed below.`
+      : "No new postings since the last check.");
+    loadSimplify(); renderEmails(); refreshSummary();
+  } catch (err) { show($("#simplifyResult"), "bad", esc(err.message)); }
+  b.disabled = false;
 };
 
 $("#gmailCheck").onclick = async () => {

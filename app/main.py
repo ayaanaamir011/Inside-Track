@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import applier, companies, db, inbox, routing
+from . import applier, companies, db, inbox, routing, simplify
 from .linkedin_import import parse_applications_csv, parse_connections_csv
 
 STATIC = Path(__file__).parent / "static"
@@ -38,6 +38,14 @@ async def _background_loop():
         try:
             for iid in routing.apply_after_wait():
                 _spawn(applier.run_application(iid))
+        except Exception:
+            traceback.print_exc()
+        try:
+            summary = await asyncio.to_thread(simplify.sync)
+            for iid in (summary or {}).get("apply_ids", []):
+                _spawn(applier.run_application(iid))
+        except simplify.SimplifyError:
+            pass   # shown on the Sources tab
         except Exception:
             traceback.print_exc()
         try:
@@ -479,6 +487,39 @@ async def gmail_check(background: BackgroundTasks):
     for iid in result.pop("apply_ids"):
         background.add_task(applier.run_application, iid)
     return result
+
+
+# ---------- Simplify's internship list ----------
+
+class SimplifySettings(BaseModel):
+    enabled: bool = True
+    daily_limit: int = 30
+    account_sites: bool = False
+
+
+@app.get("/api/simplify")
+def simplify_state():
+    return simplify.state()
+
+
+@app.put("/api/simplify")
+def simplify_settings(body: SimplifySettings):
+    try:
+        return simplify.save_settings(body.enabled, body.daily_limit, body.account_sites)
+    except simplify.SimplifyError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/simplify/sync")
+async def simplify_sync(background: BackgroundTasks):
+    try:
+        summary = await asyncio.to_thread(simplify.sync, True)
+    except simplify.SimplifyError as e:
+        raise HTTPException(400, str(e))
+    for iid in summary.pop("apply_ids"):
+        background.add_task(applier.run_application, iid)
+    summary.pop("email_id", None)
+    return summary
 
 
 @app.get("/api/newsletter/emails")
