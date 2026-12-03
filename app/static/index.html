@@ -7,7 +7,7 @@
 <link rel="icon" href="data:,">
 <style>
   :root {
-    --bg: #f6f7f9; --panel: #fff; --text: #1b1f24; --muted: #5d6673; --line: #e2e5ea;
+    --bg: #f1f2f4; --panel: #fff; --text: #1b1f24; --muted: #5d6673; --line: #e2e5ea;
     --accent: #2f5bea; --accent-ink: #fff; --ok: #157347; --ok-bg: #e6f4ec;
     --warn: #9a5b00; --warn-bg: #fff3dc; --bad: #b42318; --bad-bg: #fde8e7; --info-bg: #e9efff;
   }
@@ -24,9 +24,21 @@
   header { background: var(--panel); border-bottom: 1px solid var(--line); }
   a { color: var(--accent); }
   .wrap { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
-  .top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 16px 0 8px; flex-wrap: wrap; }
-  h1 { font-size: 20px; margin: 0; }
-  .meta { color: var(--muted); font-size: 13px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0 6px; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand svg { flex: none; }
+  h1 { font-size: 21px; margin: 0; letter-spacing: -0.02em; font-weight: 800; }
+  h1 span { color: var(--accent); }
+  .tools { display: flex; gap: 6px; }
+  .tool { display: inline-flex; align-items: center; gap: 6px; background: none; border: 1px solid var(--line);
+          border-radius: 999px; padding: 5px 12px; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+  .tool svg { width: 15px; height: 15px; }
+  .tool:hover, .tool.active { color: var(--text); border-color: var(--muted); }
+  .tool.active { background: var(--bg); }
+  .tool.needs::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }
+  .linkbtn { background: none; border: 0; padding: 0; color: var(--muted); font: inherit; font-size: 13px;
+             text-decoration: underline; cursor: pointer; }
+  .more { text-align: center; margin-top: 18px; }
   nav { display: flex; gap: 2px; overflow-x: auto; }
   nav button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 10px;
                color: var(--muted); font: inherit; cursor: pointer; white-space: nowrap; }
@@ -86,18 +98,31 @@
 <header>
   <div class="wrap">
     <div class="top">
-      <h1>Inside Track</h1>
-      <div class="meta" id="meta">Loading…</div>
+      <div class="brand">
+        <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+          <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#4f7cff"/><stop offset="1" stop-color="#2440c9"/></linearGradient></defs>
+          <rect width="30" height="30" rx="9" fill="url(#lg)"/>
+          <path d="M8.5 21.5 L19.5 10.5" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>
+          <path d="M12.5 10.5 H19.5 V17.5" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <h1>Inside <span>Track</span></h1>
+      </div>
+      <div class="tools">
+        <button class="tool" data-tab="connections" title="Your LinkedIn connections">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="6" cy="5.5" r="2.5"/><path d="M1.5 14c.6-2.6 2.3-4 4.5-4s3.9 1.4 4.5 4"/><circle cx="11.5" cy="6.5" r="2"/><path d="M11 10.2c1.9.1 3 1.4 3.5 3.8"/></svg>
+          Connections</button>
+        <button class="tool" data-tab="profile" title="Your resume and the details forms are filled with">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 1.5h5.5L13 5v9.5H4z"/><path d="M9.5 1.5V5H13M6.5 8.5h4M6.5 11h4"/></svg>
+          Resume &amp; profile</button>
+      </div>
     </div>
     <nav id="tabs">
       <button data-tab="add" class="active">Add internship</button>
       <button data-tab="waiting_for_referral">Waiting for referral <span class="badge" data-count="waiting_for_referral">0</span></button>
       <button data-tab="applied">Applied <span class="badge" data-count="applied">0</span></button>
       <button data-tab="needs_attention">Needs attention <span class="badge" data-count="needs_attention">0</span></button>
-      <button data-tab="archived">Archived</button>
       <button data-tab="gmail">Gmail</button>
-      <button data-tab="connections">Connections</button>
-      <button data-tab="profile">Resume &amp; profile</button>
     </nav>
   </div>
 </header>
@@ -127,13 +152,17 @@
     <p class="hint">You have at least one connection at each of these companies. Look them up on LinkedIn and ask for a referral. When you get a referral link, paste it below and the bot applies through it.</p>
     <div id="list-waiting_for_referral"></div>
   </section>
-  <section id="applied"><div id="list-applied"></div></section>
+  <section id="applied"><div id="list-applied"></div>
+    <div class="more"><button class="linkbtn" data-tab="archived">View archived</button></div></section>
   <section id="needs_attention">
     <p class="hint">The bot didn't submit these: a required question needed your answer, there was a CAPTCHA, or the site wasn't supported. Finish them by hand, then mark them applied.</p>
     <div class="row" style="margin:0 0 12px"><button class="btn small" id="retryAll">Retry all</button></div>
     <div id="list-needs_attention"></div>
+    <div class="more"><button class="linkbtn" data-tab="archived">View archived</button></div>
   </section>
-  <section id="archived"><div id="list-archived"></div></section>
+  <section id="archived">
+    <div class="row" style="margin:0 0 12px"><button class="linkbtn" data-tab="applied">← Back to Applied</button></div>
+    <div id="list-archived"></div></section>
 
   <section id="gmail">
     <div class="card" id="gmailConnect" hidden>
@@ -322,7 +351,7 @@ function show(el, kind, html) { el.className = `result show ${kind}`; el.innerHT
 
 function switchTab(t) {
   current = t;
-  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.tab === t));
+  document.querySelectorAll("nav button, .tool").forEach(b => b.classList.toggle("active", b.dataset.tab === t));
   document.querySelectorAll("main section").forEach(s => s.classList.toggle("active", s.id === t));
   if (LIST_TABS.includes(t)) renderList(t);
   if (t === "profile") loadProfile();
@@ -330,15 +359,19 @@ function switchTab(t) {
   if (t === "connections") { searchEmployers(); loadGroups(); }
   refreshSummary();
 }
-document.querySelectorAll("nav button").forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+document.querySelectorAll("button[data-tab]").forEach(b => b.onclick = () => switchTab(b.dataset.tab));
 
 async function refreshSummary() {
   const s = await api("/api/summary");
   for (const [k, v] of Object.entries(s.counts)) {
     const b = document.querySelector(`[data-count="${k}"]`); if (b) b.textContent = v;
   }
-  const others = (s.networks || []).filter(n => n.network).map(n => ` + ${n.connections} via ${n.network}`).join("");
-  $("#meta").textContent = `${s.connections} connections${others} · ${s.resume ? "Resume: " + s.resume : "no resume yet"}`;
+  // Counts live on the Connections and Resume & profile pages; the header only flags what's missing.
+  const tool = t => document.querySelector(`.tool[data-tab="${t}"]`);
+  tool("connections").classList.toggle("needs", !(s.networks || []).length);
+  tool("profile").classList.toggle("needs", !s.resume);
+  tool("connections").title = (s.networks || []).length ? `${s.connections} connections imported` : "No connections imported yet";
+  tool("profile").title = s.resume ? `Resume: ${s.resume}` : "No resume uploaded yet";
   renderNetworks(s.networks || []);
   $("#c-total").textContent = s.connections; $("#c-companies").textContent = s.companies;
   // keep polling while the bot is working
