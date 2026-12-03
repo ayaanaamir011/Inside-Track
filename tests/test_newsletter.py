@@ -299,7 +299,7 @@ def test_filters_must_be_usable(client):
     ok = put(regions=["Canada", "USA"], keywords=["data", "Data", " ai "], exclude=[])
     assert ok.status_code == 200
     assert ok.json()["filters"] == {"regions": ["USA", "Canada"], "keywords": ["data", "ai"], "exclude": [],
-                                    "mode": "auto", "skip_defense": True}
+                                    "mode": "auto", "skip_defense": True, "handshake": True}
     assert put(skip_defense=False).json()["filters"]["skip_defense"] is False
 
 

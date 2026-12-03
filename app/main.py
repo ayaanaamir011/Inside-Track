@@ -432,6 +432,7 @@ class NewsletterFilters(BaseModel):
     exclude: List[str] = []
     mode: str = "auto"
     skip_defense: bool = True
+    handshake: bool = True
 
 
 def _gmail_state():
@@ -463,7 +464,7 @@ def gmail_disconnect():
 @app.put("/api/gmail/filters")
 def gmail_filters(body: NewsletterFilters):
     try:
-        inbox.save_filters(body.regions, body.keywords, body.exclude, body.mode, body.skip_defense)
+        inbox.save_filters(body.regions, body.keywords, body.exclude, body.mode, body.skip_defense, body.handshake)
     except inbox.InboxError as e:
         raise HTTPException(400, str(e))
     return _gmail_state()

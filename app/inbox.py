@@ -1,10 +1,11 @@
-"""The weekly newsletter import: Gmail -> verify sender -> parse -> filter -> route.
+"""The email import: Gmail -> verify sender -> parse -> filter -> route.
 
-Each new Intern Insider email is read once. Every listing in it is recorded
-with what was decided and why (shown on the Gmail tab). Listings that match
-your filters go through the same referral-first routing as a manual add:
-"Waiting for referral" if you have a contact at the company, otherwise the bot
-applies.
+Two kinds of email are read: the weekly Intern Insider newsletter, and
+Handshake's saved-search alerts (handshake.py). Each new email is read once.
+Every listing in it is recorded with what was decided and why (shown on the
+Gmail tab). Listings that match your filters go through the same
+referral-first routing as a manual add: "Waiting for referral" if you have a
+contact at the company, otherwise the bot applies.
 """
 import asyncio
 import re
@@ -12,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 
-from . import credstore, db, gmail, newsletter, routing
+from . import credstore, db, gmail, handshake, newsletter, routing
 
 SENDER_HINTS = ["Intern Insider", "interninsider"]
 DEFAULT_SENDER = "hi@interninsider.me"   # where the weekly issue comes from (their notices use another address)
@@ -36,6 +37,7 @@ def default_filters() -> dict:
         "exclude": list(newsletter.DEFAULT_EXCLUDE),
         "mode": "auto",
         "skip_defense": True,
+        "handshake": True,      # also read Handshake job-alert emails
     }
 
 
@@ -74,6 +76,7 @@ def state() -> dict:
         "connected": bool(acct),
         "address": acct.get("address"),
         "sender": acct.get("sender"),
+        "handshake_sender": handshake.SENDER,
         "storage": acct.get("storage"),
         "ready": ready(),
         "todo": todo(),
@@ -93,7 +96,7 @@ def _clean_list(values) -> List[str]:
     return out[:200]
 
 
-def save_filters(regions, keywords, exclude, mode, skip_defense=True) -> dict:
+def save_filters(regions, keywords, exclude, mode, skip_defense=True, handshake_alerts=True) -> dict:
     regions = [r for r in REGIONS if r in (regions or [])]
     if not regions:
         raise InboxError("Choose at least one country.")
@@ -104,7 +107,7 @@ def save_filters(regions, keywords, exclude, mode, skip_defense=True) -> dict:
         raise InboxError("Add at least one keyword, or nothing will ever match.")
     db.set_setting("newsletter_filters", {
         "regions": regions, "keywords": keywords, "exclude": _clean_list(exclude), "mode": mode,
-        "skip_defense": bool(skip_defense),
+        "skip_defense": bool(skip_defense), "handshake": bool(handshake_alerts),
     })
     return state()
 
@@ -147,7 +150,7 @@ def disconnect() -> dict:
 
 # ---------- routing one listing ----------
 
-def _route(listing: dict, url: str) -> Tuple[str, Optional[str], Optional[int], bool]:
+def _route(listing: dict, url: str, source: str = "newsletter") -> Tuple[str, Optional[str], Optional[int], bool]:
     """Send one listing through the referral check.
 
     Returns (decision, reason override, internship id, should the bot apply now?).
@@ -160,8 +163,7 @@ def _route(listing: dict, url: str) -> Tuple[str, Optional[str], Optional[int], 
     done = routing.already_applied(listing["company"], listing["title"], url)
     if done:
         return "duplicate", "You already applied%s" % routing.applied_note(done), done["id"], False
-    row = routing.create(listing["company"], listing["title"], url, listing.get("location"),
-                         source="newsletter")
+    row = routing.create(listing["company"], listing["title"], url, listing.get("location"), source=source)
     return "routed", None, row["id"], row["status"] == db.APPLYING
 
 
@@ -176,12 +178,23 @@ def _resolve_all(urls: List[str]) -> dict:
 
 # ---------- processing an email ----------
 
-def process_message(raw: bytes, sender: str, f: dict, cutoff: Optional[str] = None) -> Optional[dict]:
+def _decide(listing: dict, f: dict) -> Tuple[bool, str]:
+    why_not = handshake.not_an_internship(listing)
+    if why_not:
+        return False, why_not
+    return newsletter.classify(listing, f)
+
+
+def process_message(raw: bytes, sender: str, f: dict, cutoff: Optional[str] = None,
+                    source: str = "newsletter") -> Optional[dict]:
     """Read one email and record every listing. Returns a summary, or None if the
-    email was already processed (or is older than the cutoff). (Blocking.)"""
+    email was already processed, is older than the cutoff, or (from Handshake)
+    isn't a job alert. (Blocking.)"""
     info = gmail.read_message(raw)
     if cutoff and info["date"] and info["date"] < cutoff:
         return None
+    if source == "handshake" and not handshake.is_alert(info["html"]):
+        return None                     # a recruiter message or notice, not a list of jobs
     with db.connect() as c:
         if c.execute("SELECT 1 FROM newsletter_emails WHERE message_id=?", (info["message_id"],)).fetchone():
             return None
@@ -192,23 +205,24 @@ def process_message(raw: bytes, sender: str, f: dict, cutoff: Optional[str] = No
     elif not info["html"]:
         note = "Couldn't read this email (it has no HTML version)."
     else:
-        listings = newsletter.parse_listings(info["html"])
+        listings = (handshake.parse_alert if source == "handshake" else newsletter.parse_listings)(info["html"])
         if not listings:
             note = "No internship listings found in this email."
 
     with db.connect() as c:
         cur = c.execute(
-            "INSERT OR IGNORE INTO newsletter_emails(message_id, subject, sender, received_at, processed_at, note) "
-            "VALUES(?,?,?,?,?,?)",
-            (info["message_id"], info["subject"], info["sender"], info["date"], db.now(), note),
+            "INSERT OR IGNORE INTO newsletter_emails(message_id, subject, sender, received_at, processed_at, note, "
+            "source) VALUES(?,?,?,?,?,?,?)",
+            (info["message_id"], info["subject"], info["sender"], info["date"], db.now(), note, source),
         )
         if cur.rowcount == 0:
             return None
         email_id = cur.lastrowid
 
-    decided = [(l,) + newsletter.classify(l, f) for l in listings]
+    decided = [(l,) + _decide(l, f) for l in listings]
     auto = f.get("mode") == "auto"
-    resolved = _resolve_all([l["url"] for l, ok, _ in decided if ok]) if auto else {}
+    # Handshake links were already read out of the click tracker; the newsletter's are followed.
+    resolved = _resolve_all([l["url"] for l, ok, _ in decided if ok]) if auto and source != "handshake" else {}
 
     summary = {"email_id": email_id, "subject": info["subject"], "listings": len(listings), "matched": 0,
                "waiting": 0, "applying": 0, "pending": 0, "apply_ids": []}
@@ -220,7 +234,7 @@ def process_message(raw: bytes, sender: str, f: dict, cutoff: Optional[str] = No
             summary["matched"] += 1
             if auto:
                 url = resolved.get(l["url"], l["url"])
-                decision, why, iid, apply_now = _route(l, url)
+                decision, why, iid, apply_now = _route(l, url, source)
                 reason = why or reason
                 if decision == "routed":
                     summary["applying" if apply_now else "waiting"] += 1
@@ -249,18 +263,22 @@ def _check_blocking() -> dict:
 
     status = db.get_setting("gmail_status") or {}
     status.update({"last_checked": db.now(), "last_error": None})
+    sources = [("newsletter", acct["sender"])]
+    if f.get("handshake", True):
+        sources.append(("handshake", handshake.SENDER))
     try:
-        raws = gmail.fetch_from_sender(acct["address"], password, acct["sender"], LOOKBACK_DAYS + 1)
+        fetched = [(source, sender, raw) for source, sender in sources
+                   for raw in gmail.fetch_from_sender(acct["address"], password, sender, LOOKBACK_DAYS + 1)]
     except gmail.GmailError as e:
         status["last_error"] = str(e)
         db.set_setting("gmail_status", status)
         raise InboxError(str(e))
 
     cutoff = (datetime.now(timezone.utc) - timedelta(days=LOOKBACK_DAYS)).isoformat(timespec="seconds")
-    total = {"found": len(raws), "new_emails": 0, "listings": 0, "matched": 0, "waiting": 0, "applying": 0,
+    total = {"found": len(fetched), "new_emails": 0, "listings": 0, "matched": 0, "waiting": 0, "applying": 0,
              "pending": 0, "apply_ids": []}
-    for raw in raws:
-        s = process_message(raw, acct["sender"], f, cutoff)
+    for source, sender, raw in fetched:
+        s = process_message(raw, sender, f, cutoff, source)
         if s is None:
             continue
         total["new_emails"] += 1
@@ -305,14 +323,16 @@ def apply_listing(listing_id: int) -> Tuple[Optional[dict], Optional[int]]:
     Returns (the listing, internship id for the bot or None).
     """
     with db.connect() as c:
-        row = c.execute("SELECT * FROM newsletter_listings WHERE id=?", (listing_id,)).fetchone()
+        row = c.execute("SELECT l.*, e.source AS source FROM newsletter_listings l "
+                        "JOIN newsletter_emails e ON e.id = l.email_id WHERE l.id=?", (listing_id,)).fetchone()
     if row is None:
         return None, None
     l = dict(row)
+    source = l.pop("source")
     if l["decision"] in ("routed", "duplicate"):
         return l, None
-    url = newsletter.resolve_url(l["url"])
-    decision, why, iid, apply_now = _route(l, url)
+    url = l["url"] if source == "handshake" else newsletter.resolve_url(l["url"])
+    decision, why, iid, apply_now = _route(l, url, source)
     with db.connect() as c:
         c.execute("UPDATE newsletter_listings SET decision=?, reason=?, internship_id=?, url=? WHERE id=?",
                   (decision, why or "You chose to apply", iid, url if decision != "skipped" else l["url"],

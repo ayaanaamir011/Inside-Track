@@ -187,7 +187,9 @@
           <div class="hint" id="defenseList" style="margin-top:6px;line-height:1.7"></div>
           <div class="hint">Companies that also do defense work but are mostly something else (Boeing, Honeywell, GE Aerospace, Palantir, SpaceX) aren't on the list. Add them to "Never apply" if you want them skipped too.</div>
         </details>
-        <label for="nlMode">When a newsletter arrives</label>
+        <label class="check" style="margin-top:10px"><input type="checkbox" id="readHandshake"> Also read Handshake job alerts (your saved-search emails)</label>
+        <div class="hint">Only jobs marked Internship or Co-op are considered, with the same keywords and countries as above. The bot never opens Handshake: it applies on the company's own job board, or hands the job back to you with its Handshake link.</div>
+        <label for="nlMode">When a newsletter or alert arrives</label>
         <select id="nlMode">
           <option value="auto">Handle matches automatically (referral check, then apply)</option>
           <option value="review">Only list the matches. I'll click Apply.</option>
@@ -416,7 +418,7 @@ function itemHTML(it) {
     ? `<details><summary class="hint" style="cursor:pointer">What the bot saw</summary><img class="shot" loading="lazy" src="/api/internships/${it.id}/screenshot?t=${encodeURIComponent(it.updated_at)}" alt="Screenshot of the application page"></details>` : "";
   return `<div class="card"><div class="item">
       <div class="what">
-        <div><span class="company">${esc(it.company)}</span>${title}${it.location ? ` · ${esc(it.location)}` : ""} ${pill} ${it.source === "newsletter" ? `<span class="tag">Intern Insider</span>` : it.source === "linkedin" ? `<span class="tag">LinkedIn</span>` : ""}</div>
+        <div><span class="company">${esc(it.company)}</span>${title}${it.location ? ` · ${esc(it.location)}` : ""} ${pill} ${({newsletter: "Intern Insider", linkedin: "LinkedIn", handshake: "Handshake"})[it.source] ? `<span class="tag">${({newsletter: "Intern Insider", linkedin: "LinkedIn", handshake: "Handshake"})[it.source]}</span>` : ""}</div>
         <div class="sub">${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(link)}</a>` : "No link"} · added ${fmt(it.created_at)}</div>
         ${it.source_url && it.source_url !== link ? `<div class="sub">Listed at <a href="${esc(it.source_url)}" target="_blank" rel="noopener">${esc(hostOf(it.source_url))}</a></div>` : ""}
         ${contactLine(it)}
@@ -496,6 +498,7 @@ function fillFilters(f) {
   $("#ex").value = f.exclude.join(", ");
   $("#nlMode").value = f.mode;
   $("#skipDefense").checked = f.skip_defense !== false;
+  $("#readHandshake").checked = f.handshake !== false;
 }
 
 async function loadGmail() {
@@ -508,7 +511,7 @@ async function loadGmail() {
   if (s.connected) {
     const st = s.status || {};
     const where = s.storage === "keychain" ? "your computer's keychain" : "this app's data folder on your computer";
-    let html = `<p>Connected as <b>${esc(s.address)}</b>, reading emails from <b>${esc(s.sender)}</b>.</p>
+    let html = `<p>Connected as <b>${esc(s.address)}</b>, reading emails from <b>${esc(s.sender)}</b>${s.filters.handshake !== false ? ` and Handshake job alerts (<b>${esc(s.handshake_sender)}</b>)` : ""}.</p>
       <p class="hint">${s.ready
         ? `Checks automatically every ${s.check_minutes} minutes while this app is running${st.last_checked ? `. Last checked ${fmt(st.last_checked)}` : ""}.`
         : `<b>Not checking yet.</b> ${esc(s.todo)}`}
@@ -549,7 +552,7 @@ async function renderEmails() {
   if (unchanged("emails", emails)) return;
   const open = new Set([...box.querySelectorAll("details.skipped[open]")].map(d => d.dataset.email));
   if (!emails.length) {
-    box.innerHTML = `<div class="empty">No newsletter emails processed yet.</div>`;
+    box.innerHTML = `<div class="empty">No newsletter or Handshake alert emails processed yet.</div>`;
     return;
   }
   box.innerHTML = emails.map(e => {
@@ -557,7 +560,7 @@ async function renderEmails() {
     const skipped = e.listings.filter(l => l.decision === "skipped");
     const pending = matched.filter(l => l.decision === "pending").length;
     return `<div class="card">
-        <h2>${esc(e.subject || "(no subject)")}</h2>
+        <h2>${e.source === "handshake" ? `<span class="tag">Handshake alert</span> ` : ""}${esc(e.subject || "(no subject)")}</h2>
         <div class="sub" style="color:var(--muted);font-size:13px;margin-bottom:8px">Received ${fmt(e.received_at || e.processed_at)} · ${e.listings.length} listings · ${matched.length} matched · ${skipped.length} skipped</div>
         ${e.note ? `<div class="result show warn">${esc(e.note)}</div>` : ""}
         ${pending ? `<div class="row" style="margin:0 0 8px"><button class="btn primary small" data-nl="apply-all" data-id="${e.id}">Apply to all ${pending} waiting for your OK</button></div>` : ""}
@@ -614,7 +617,7 @@ $("#filterForm").onsubmit = async e => {
   try {
     await api("/api/gmail/filters", json("PUT", {
       regions, keywords: splitList($("#kw").value), exclude: splitList($("#ex").value), mode: $("#nlMode").value,
-      skip_defense: $("#skipDefense").checked,
+      skip_defense: $("#skipDefense").checked, handshake: $("#readHandshake").checked,
     }));
     show($("#filterResult"), "ok", "Saved. This applies to newsletters read from now on.");
     loadGmail();
