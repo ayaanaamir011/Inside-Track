@@ -82,6 +82,16 @@ When a contact turns up later (after a new import, a new pair, or an update to t
 
 **Waiting has a limit.** Each card under Waiting for referral says when the bot will apply without a referral: 7 days after it started waiting, by default. Change the number of days on the **Resume & profile** tab; 0 means it waits until you click **Apply now**. A shorter limit takes effect right away. Restoring an archived internship to Waiting starts the wait again.
 
+## Handshake job alerts (Gmail tab)
+
+If a Handshake saved search emails you ("New matches for your saved search"), the app reads those alerts in the same Gmail check as the newsletter (from `handshake@notifications.joinhandshake.com`; recruiter messages from that address are ignored). For each job it reads the company, title, pay, job type and location:
+
+- Only jobs marked **Internship** or **Co-op** are considered; full-time and part-time jobs are skipped with that reason.
+- The rest go through the same countries, keywords, never-apply words, defense-contractor switch, contact check and duplicate check as the newsletter.
+- The job's Handshake address is read out of Handshake's click-tracking link without visiting it, and the bot never opens Handshake (you have to be signed in there). It applies on the company's own Greenhouse, Lever or Ashby board when the job is there, and otherwise hands it back with the Handshake link.
+
+Turn it off with "Also read Handshake job alerts" on the Gmail tab. Set up the saved search in Handshake with **Job type: Internship** and your locations, and email alerts on.
+
 ## Never applying twice
 
 Before an internship is added or applied to, the app looks for an application of yours to the same job in the last 6 months: the same link, or the same company with a job title that names the same job (season, year and degree level must not conflict, so "Software Engineer Intern" matches "Software Engineering Intern (BS/MS)" but not a PhD or Winter posting). That covers applications made through this app and the ones imported from LinkedIn's **Job Applications** CSV. Older applications are most likely last year's posting with the same name, so they don't count.

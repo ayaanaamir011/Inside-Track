@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS newsletter_emails (
     message_id TEXT NOT NULL UNIQUE,
     subject TEXT, sender TEXT, received_at TEXT,
     processed_at TEXT NOT NULL,
-    note TEXT
+    note TEXT,
+    source TEXT NOT NULL DEFAULT 'newsletter'   -- newsletter (Intern Insider) | handshake
 );
 CREATE TABLE IF NOT EXISTS newsletter_listings (
     id INTEGER PRIMARY KEY,
@@ -79,6 +80,7 @@ MIGRATIONS = [
     ("internships", "source_url", "TEXT"),
     ("internships", "waiting_since", "TEXT"),
     ("connections", "network", "TEXT NOT NULL DEFAULT ''"),
+    ("newsletter_emails", "source", "TEXT NOT NULL DEFAULT 'newsletter'"),
 ]
 
 DEFAULT_SETTINGS = {
