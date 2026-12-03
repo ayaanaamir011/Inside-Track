@@ -44,6 +44,12 @@ LISTING_SITES = {
     "joinhandshake.com": "Handshake",
 }
 
+APP_DIR = Path(__file__).resolve().parent.parent
+BROWSER_MISSING = (
+    "Nothing was sent: the browser the bot fills forms with isn't installed on this computer. In Terminal, run  "
+    "cd \"%s\" && .venv/bin/python -m playwright install chromium  then click Retry all on Needs attention."
+    % APP_DIR)
+
 RESUME_TYPES = {
     ".pdf": "application/pdf",
     ".doc": "application/msword",
@@ -358,4 +364,6 @@ async def _run(internship_id: int):
                 await browser.close()
     except Exception as e:
         traceback.print_exc()
+        if "executable doesn't exist" in str(e).lower():
+            return attention(BROWSER_MISSING)
         attention(f"Bot error: {type(e).__name__}: {str(e)[:300]}")

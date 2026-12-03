@@ -130,6 +130,7 @@
   <section id="applied"><div id="list-applied"></div></section>
   <section id="needs_attention">
     <p class="hint">The bot didn't submit these: a required question needed your answer, there was a CAPTCHA, or the site wasn't supported. Finish them by hand, then mark them applied.</p>
+    <div class="row" style="margin:0 0 12px"><button class="btn small" id="retryAll">Retry all</button></div>
     <div id="list-needs_attention"></div>
   </section>
   <section id="archived"><div id="list-archived"></div></section>
@@ -217,13 +218,16 @@
         <li>Click <b>Request archive</b>. LinkedIn emails you a download link, which can take up to 24 hours for the larger archive and stays valid for 72 hours.</li>
         <li>Unzip the download and upload the file named <b>Connections.csv</b> here.</li>
       </ol>
-      <p class="hint">Re-import every few weeks to pick up new connections. Each import replaces the previous list.</p>
+      <p class="hint">Re-import every few weeks to pick up new connections. Each import replaces the previous list from the same person.</p>
+      <p class="hint"><b>Someone else's network.</b> A friend or mentor can give you their own <b>Connections.csv</b> (with their OK), so the app also finds companies where <i>they</i> know someone. Type their name below before importing. Their list is kept separately from yours, and the app tells you whose contact it is ("Zia has 3 contacts there"), so you know to ask them for an introduction or a referral. Like yours, it shows employer names and counts, never who.</p>
       <p class="hint"><b>Keep the file you have.</b> LinkedIn says that from December 2026 its export no longer includes your connections' current companies, which is what the app matches on. If you upload a file like that, the app tells you and keeps the list you imported before.</p>
       <form id="connForm" class="row">
         <input type="file" id="connFile" accept=".csv" required style="flex:1 1 240px">
+        <input id="connNetwork" placeholder="Whose? (blank = yours)" maxlength="40" style="flex:0 1 220px">
         <button class="btn primary" type="submit">Import</button>
       </form>
       <div class="result" id="connResult"></div>
+      <div id="netList" style="margin-top:10px"></div>
     </div>
 
     <div class="card">
@@ -331,7 +335,9 @@ async function refreshSummary() {
   for (const [k, v] of Object.entries(s.counts)) {
     const b = document.querySelector(`[data-count="${k}"]`); if (b) b.textContent = v;
   }
-  $("#meta").textContent = `${s.connections} connections · ${s.resume ? "Resume: " + s.resume : "no resume yet"}`;
+  const others = (s.networks || []).filter(n => n.network).map(n => ` + ${n.connections} via ${n.network}`).join("");
+  $("#meta").textContent = `${s.connections} connections${others} · ${s.resume ? "Resume: " + s.resume : "no resume yet"}`;
+  renderNetworks(s.networks || []);
   $("#c-total").textContent = s.connections; $("#c-companies").textContent = s.companies;
   // keep polling while the bot is working
   clearTimeout(poll);
@@ -345,11 +351,33 @@ async function refreshSummary() {
 function fmt(ts) { return ts ? new Date(ts).toLocaleString([], {dateStyle: "medium", timeStyle: "short"}) : ""; }
 
 // Where to find your contacts for this internship: employer names and counts, never people.
+// Contacts grouped by whose network they are in: [{via: "" (yours) or a name, hs: [...], n}]
+function contactGroups(list) {
+  const groups = new Map();
+  for (const h of list || []) { const k = h.via || ""; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(h); }
+  return [...groups.entries()].map(([via, hs]) => ({via, hs, n: hs.reduce((sum, h) => sum + h.count, 0)}));
+}
+const contacts = n => `${n} contact${n === 1 ? "" : "s"}`;
+
+function whoHas(list, waiting) {
+  return contactGroups(list).map(g => g.via
+    ? `${esc(g.via)} has ${contacts(g.n)} there (${nameList(g.hs)}): ask ${esc(g.via)} to introduce you${waiting ? " or refer you" : ""}.`
+    : waiting ? `Look for them on LinkedIn under: ${nameList(g.hs)}.`
+    : `You have ${contacts(g.n)} there (${nameList(g.hs)}).`).join(" ");
+}
+
 function contactLine(it) {
   if (!it.listed_as || !it.listed_as.length) return "";
-  if (it.status === "waiting_for_referral") return `<div class="sub">Look for them on LinkedIn under: ${nameList(it.listed_as)}</div>`;
-  const n = it.listed_as.reduce((sum, h) => sum + h.count, 0);
-  return `<div class="sub">You have ${n} contact${n === 1 ? "" : "s"} there (${nameList(it.listed_as)}).${it.status === "applied" ? " It can still be worth telling them you applied." : ""}</div>`;
+  const waiting = it.status === "waiting_for_referral";
+  return `<div class="sub">${whoHas(it.listed_as, waiting)}${it.status === "applied" ? " It can still be worth telling them you applied." : ""}</div>`;
+}
+
+function renderNetworks(nets) {
+  const el = $("#netList"); if (!el) return;
+  const others = nets.filter(n => n.network);
+  el.innerHTML = others.length ? `<div class="hint">Networks imported: ${nets.map(n => n.network
+      ? `<b>${esc(n.network)}</b> (${n.connections}) <button class="btn small" data-net="${esc(n.network)}">Remove</button>`
+      : `<b>yours</b> (${n.connections})`).join(" · ")}</div>` : "";
 }
 
 function hostOf(u) {
@@ -422,7 +450,7 @@ async function renderList(status) {
 
 // ---------- Connections tab ----------
 
-const movedNote = n => n ? ` ${n} internship${n === 1 ? "" : "s"} moved to <b>Waiting for referral</b> because you turn out to have a contact there.` : "";
+const movedNote = n => n ? ` ${n} internship${n === 1 ? "" : "s"} moved to <b>Waiting for referral</b> because there turns out to be a contact there.` : "";
 
 async function searchEmployers() {
   const q = $("#coSearch").value.trim();
@@ -638,7 +666,7 @@ const NO_CONNECTIONS = "Import your LinkedIn connections first (Connections tab)
 const NOT_FOUND_HELP = `If you know someone there, look the company up on the <b>Connections</b> tab to see how LinkedIn lists their employer.`;
 // " (listed in your connections as Google ×2, YouTube ×1)": employer names only, never who.
 const nameList = names => names.map(h => `${esc(h.company)}${h.count > 1 ? " ×" + h.count : ""}`).join(", ");
-const listedAs = names => names && names.length ? ` (listed in your connections as ${nameList(names)})` : "";
+const listedAs = names => names && names.length ? ` ${whoHas(names, false)}` : "";
 
 $("#checkOnly").onclick = async () => {
   const company = $("#f-company").value.trim(), out = $("#addResult");
@@ -646,7 +674,7 @@ $("#checkOnly").onclick = async () => {
   const r = await api(`/api/check?company=${encodeURIComponent(company)}`);
   if (!r.connections_loaded) return show(out, "bad", NO_CONNECTIONS);
   r.has_contact
-    ? show(out, "warn", `You have <b>${r.contact_count}</b> connection${r.contact_count === 1 ? "" : "s"} at ${esc(company)}${listedAs(r.listed_as)}. Worth asking for a referral.`)
+    ? show(out, "warn", `<b>${contacts(r.contact_count)}</b> at ${esc(company)}.${listedAs(r.listed_as)} Worth asking for a referral.`)
     : show(out, "ok", `No connections found at ${esc(company)}. ${NOT_FOUND_HELP}`);
 };
 
@@ -657,7 +685,7 @@ $("#addForm").onsubmit = async e => {
   try {
     const it = await api("/api/internships", json("POST", body));
     if (it.status === "waiting_for_referral") {
-      show(out, "warn", `You have <b>${it.contact_count}</b> connection${it.contact_count === 1 ? "" : "s"} at ${esc(it.company)}${listedAs(it.listed_as)}. Moved to <b>Waiting for referral</b>. Reach out before applying.`);
+      show(out, "warn", `<b>${contacts(it.contact_count)}</b> at ${esc(it.company)}.${listedAs(it.listed_as)} Moved to <b>Waiting for referral</b>. Reach out before applying.`);
     } else {
       show(out, "ok", `No connections found at ${esc(it.company)}. The bot is applying now with your latest resume. Watch the <b>Applied</b> tab.`);
     }
@@ -668,12 +696,31 @@ $("#addForm").onsubmit = async e => {
 
 $("#connForm").onsubmit = async e => {
   e.preventDefault();
-  const fd = new FormData(); fd.append("file", $("#connFile").files[0]);
+  const fd = new FormData(); fd.append("file", $("#connFile").files[0]); fd.append("network", $("#connNetwork").value);
   try {
     const r = await api("/api/connections/import", {method: "POST", body: fd});
-    show($("#connResult"), "ok", `Imported ${r.imported} connections.${r.no_employer ? ` ${r.no_employer} more have no employer on their LinkedIn profile, so they can't be matched to a company.` : ""}${movedNote(r.moved)}`);
-    refreshSummary(); searchEmployers();
+    const whose = r.network ? `${esc(r.network)}'s` : "your";
+    show($("#connResult"), "ok", `Imported ${r.imported} of ${whose} connections.${r.no_employer ? ` ${r.no_employer} more have no employer on their LinkedIn profile, so they can't be matched to a company.` : ""}${movedNote(r.moved)}`);
+    $("#connForm").reset(); refreshSummary(); searchEmployers();
   } catch (err) { show($("#connResult"), "bad", esc(err.message)); }
+};
+
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-net]"); if (!b) return;
+  if (!confirm(`Remove ${b.dataset.net}'s connections from the app?`)) return;
+  try {
+    await api(`/api/connections/networks?network=${encodeURIComponent(b.dataset.net)}`, {method: "DELETE"});
+    refreshSummary(); searchEmployers();
+  } catch (err) { alert(err.message); }
+});
+
+$("#retryAll").onclick = async () => {
+  const n = +$('[data-count="needs_attention"]').textContent || 0;
+  if (!n || !confirm(`Hand all ${n} internship${n === 1 ? "" : "s"} in Needs attention back to the bot?`)) return;
+  try {
+    await api("/api/internships/retry-all", {method: "POST"});
+    renderList(current); refreshSummary();
+  } catch (err) { alert(err.message); }
 };
 
 $("#appsForm").onsubmit = async e => {

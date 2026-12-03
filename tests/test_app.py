@@ -30,7 +30,7 @@ def test_normalize_and_match():
 
 
 def test_import_skips_notes_and_blank_company(client):
-    assert import_fixture(client) == {"imported": 4, "no_employer": 1, "moved": 0}
+    assert import_fixture(client) == {"imported": 4, "no_employer": 1, "network": "", "moved": 0}
     s = client.get("/api/summary").json()
     assert s["connections"] == 4 and s["companies"] == 4      # "Google" and "Google LLC" are listed separately
 

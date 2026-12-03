@@ -71,6 +71,8 @@ A posting's company counts as the same as a connection's employer when the names
 
 Missing a contact means applying without asking for a referral, so the check leans toward finding one. Wherever it reports contacts it also shows the employer names they are listed under (never who), so a wrong match is easy to spot: click **Apply now** and move on.
 
+**Someone else's network.** Your own connections may be mostly other students. A mentor, friend or family member can give you their own `Connections.csv` (ask them first: it's their network), and the app then also finds companies where *they* know someone. On the Connections tab, type their name in the "Whose?" box before importing. Each person's list is kept separately and replaced only by a new import for the same name, and **Remove** deletes it. Wherever a contact is found, the app says whose it is: "Zia has 3 contacts there (Snowflake ×3): ask Zia to introduce you or refer you." Like yours, it shows employer names and counts, never who. Their export has to include companies too, so after November 2026 an export from them is refused like yours.
+
 On the **Connections** tab you can:
 
 - **Search your employers** to see exactly how a company is written in your connections, and how many people are there.
@@ -121,6 +123,8 @@ The app has to be running to check. If it wasn't running on Monday, the issue is
 - Attaches your latest resume, under the file name you uploaded it with.
 - **Checks for required fields that are still empty** (custom questions, essays, work-authorization and demographic dropdowns). If any are empty it does **not** submit. The internship moves to **Needs attention** with a list of the unanswered questions and a screenshot.
 - Otherwise it clicks submit and waits for a "thank you / application received" page before marking the internship **Applied**.
+
+If the browser the bot uses isn't installed (setup couldn't download it), each application comes back to **Needs attention** with the one command that fixes it. **Retry all** on that tab hands everything there back to the bot in one go.
 
 It applies to one posting at a time, so a Monday batch takes a while to work through. If you close the app with applications still queued, they resume the next time you start it.
 

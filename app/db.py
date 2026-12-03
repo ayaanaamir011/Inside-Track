@@ -22,7 +22,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS connections (
     id INTEGER PRIMARY KEY,
     first_name TEXT, last_name TEXT, url TEXT,
-    company TEXT, company_norm TEXT, position TEXT, connected_on TEXT
+    company TEXT, company_norm TEXT, position TEXT, connected_on TEXT,
+    network TEXT NOT NULL DEFAULT ''   -- whose LinkedIn export this came from; '' is yours
 );
 CREATE INDEX IF NOT EXISTS idx_conn_company ON connections(company_norm);
 
@@ -77,6 +78,7 @@ MIGRATIONS = [
     ("internships", "referral_decided", "INTEGER NOT NULL DEFAULT 0"),
     ("internships", "source_url", "TEXT"),
     ("internships", "waiting_since", "TEXT"),
+    ("connections", "network", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 DEFAULT_SETTINGS = {
