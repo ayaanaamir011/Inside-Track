@@ -60,6 +60,9 @@ CREATE TABLE IF NOT EXISTS newsletter_emails (
     note TEXT,
     source TEXT NOT NULL DEFAULT 'newsletter'   -- newsletter (Intern Insider) | handshake
 );
+-- Simplify list postings already looked at (so each is considered once).
+CREATE TABLE IF NOT EXISTS simplify_seen (id TEXT PRIMARY KEY, seen_at TEXT NOT NULL);
+
 CREATE TABLE IF NOT EXISTS newsletter_listings (
     id INTEGER PRIMARY KEY,
     email_id INTEGER NOT NULL REFERENCES newsletter_emails(id) ON DELETE CASCADE,

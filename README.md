@@ -92,6 +92,17 @@ If a Handshake saved search emails you ("New matches for your saved search"), th
 
 Turn it off with "Also read Handshake job alerts" on the Gmail tab. Set up the saved search in Handshake with **Job type: Internship** and your locations, and email alerts on.
 
+## Simplify's internship list (Sources tab)
+
+Simplify and Pitt CSC keep a free public list of open internships on GitHub ([SimplifyJobs/Summer2027-Internships](https://github.com/SimplifyJobs/Summer2027-Internships)), updated several times a day, with each posting's company, title, locations, direct application link, category (Software, AI/ML/Data, Product, Quant, Hardware), terms and degree levels. It needs no account. While the app is running it downloads the list every 6 hours (only when it changed) and takes the postings it hasn't seen; the very first time, only those posted in the last week.
+
+- Closed postings, postings for past terms, and postings only for master's, PhD or MBA students are skipped.
+- Postings on sites that need an account (Workday, Oracle, iCIMS...) are listed with that reason but not added, because the bot can't do them and they'd fill Needs attention. Tick "Also add postings on Workday and similar sites" to add them anyway, or click **Apply** on any one.
+- The rest go through the same countries, keywords, never-apply words, defense-contractor switch, contact check and duplicate check as everything else (the posting's category counts as its heading, so "AI/ML/Data" matches "data").
+- At most **30 a day** go to the bot (change it on the Sources tab). The rest are held and added on the following days, oldest first; **Apply** adds one now.
+
+Each read shows up on the Sources tab like a newsletter email ("42 new internships on Simplify's list"), with every posting and what was decided. In the first real read (Dec 3, 2026) the last week had 338 new postings: with the filters above, 68 matched on sites the bot can submit, and 161 were on Workday, Oracle or iCIMS.
+
 ## Never applying twice
 
 Before an internship is added or applied to, the app looks for an application of yours to the same job in the last 6 months: the same link, or the same company with a job title that names the same job (season, year and degree level must not conflict, so "Software Engineer Intern" matches "Software Engineering Intern (BS/MS)" but not a PhD or Winter posting). That covers applications made through this app and the ones imported from LinkedIn's **Job Applications** CSV. Older applications are most likely last year's posting with the same name, so they don't count.

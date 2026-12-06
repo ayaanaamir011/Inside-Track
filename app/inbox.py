@@ -179,6 +179,8 @@ def _resolve_all(urls: List[str]) -> dict:
 # ---------- processing an email ----------
 
 def _decide(listing: dict, f: dict) -> Tuple[bool, str]:
+    if listing.get("skip_reason"):          # decided by the source (e.g. Simplify: past term, PhD only)
+        return False, listing["skip_reason"]
     why_not = handshake.not_an_internship(listing)
     if why_not:
         return False, why_not
@@ -219,24 +221,42 @@ def process_message(raw: bytes, sender: str, f: dict, cutoff: Optional[str] = No
             return None
         email_id = cur.lastrowid
 
+    return handle_listings(email_id, info["subject"], listings, f, source)
+
+
+DIRECT_LINK_SOURCES = ("handshake", "simplify")     # their links are already the real postings
+
+
+def handle_listings(email_id: int, subject: str, listings: List[dict], f: dict, source: str,
+                    limit: Optional[int] = None) -> dict:
+    """Decide on, route and record every listing of one email (or Simplify batch). (Blocking.)
+
+    `limit`: at most this many are added for the bot; the rest wait for your OK.
+    """
     decided = [(l,) + _decide(l, f) for l in listings]
     auto = f.get("mode") == "auto"
-    # Handshake links were already read out of the click tracker; the newsletter's are followed.
-    resolved = _resolve_all([l["url"] for l, ok, _ in decided if ok]) if auto and source != "handshake" else {}
+    # The newsletter's links go through click tracking and are followed; the others are direct.
+    resolved = (_resolve_all([l["url"] for l, ok, _ in decided if ok])
+                if auto and source not in DIRECT_LINK_SOURCES else {})
 
-    summary = {"email_id": email_id, "subject": info["subject"], "listings": len(listings), "matched": 0,
+    summary = {"email_id": email_id, "subject": subject, "listings": len(listings), "matched": 0,
                "waiting": 0, "applying": 0, "pending": 0, "apply_ids": []}
-    rows = []
+    rows, routed = [], 0
     for pos, (l, ok, reason) in enumerate(decided):
         decision, iid = "skipped", None
         url = l["url"]
         if ok:
             summary["matched"] += 1
-            if auto:
+            if auto and limit is not None and routed >= limit:
+                decision = "pending"
+                reason = "Over today's limit of %d; click Apply to add it" % limit
+                summary["pending"] += 1
+            elif auto:
                 url = resolved.get(l["url"], l["url"])
                 decision, why, iid, apply_now = _route(l, url, source)
                 reason = why or reason
                 if decision == "routed":
+                    routed += 1
                     summary["applying" if apply_now else "waiting"] += 1
                     if apply_now:
                         summary["apply_ids"].append(iid)
@@ -304,7 +324,7 @@ async def check() -> dict:
 
 # ---------- the Gmail tab ----------
 
-def recent_emails(limit: int = 6) -> List[dict]:
+def recent_emails(limit: int = 10) -> List[dict]:
     with db.connect() as c:
         emails = [dict(r) for r in c.execute(
             "SELECT * FROM newsletter_emails ORDER BY COALESCE(received_at, processed_at) DESC, id DESC LIMIT ?",
@@ -317,7 +337,7 @@ def recent_emails(limit: int = 6) -> List[dict]:
     return emails
 
 
-def apply_listing(listing_id: int) -> Tuple[Optional[dict], Optional[int]]:
+def apply_listing(listing_id: int, reason: str = "You chose to apply") -> Tuple[Optional[dict], Optional[int]]:
     """Route a listing that was skipped or is waiting for approval. (Blocking.)
 
     Returns (the listing, internship id for the bot or None).
@@ -331,11 +351,11 @@ def apply_listing(listing_id: int) -> Tuple[Optional[dict], Optional[int]]:
     source = l.pop("source")
     if l["decision"] in ("routed", "duplicate"):
         return l, None
-    url = l["url"] if source == "handshake" else newsletter.resolve_url(l["url"])
+    url = l["url"] if source in DIRECT_LINK_SOURCES else newsletter.resolve_url(l["url"])
     decision, why, iid, apply_now = _route(l, url, source)
     with db.connect() as c:
         c.execute("UPDATE newsletter_listings SET decision=?, reason=?, internship_id=?, url=? WHERE id=?",
-                  (decision, why or "You chose to apply", iid, url if decision != "skipped" else l["url"],
+                  (decision, why or reason, iid, url if decision != "skipped" else l["url"],
                    listing_id))
         l = dict(c.execute("SELECT * FROM newsletter_listings WHERE id=?", (listing_id,)).fetchone())
     return l, (iid if apply_now else None)
